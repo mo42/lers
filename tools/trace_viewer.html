@@ -1,0 +1,608 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LERS Trace Viewer</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66;
+    --border: #d9d9d4; --poly-fill: #e9eef5; --poly-stroke: #44536a;
+    --track: #2f7de1; --blocked: #d6363a; --probe: #2f7de1;
+    --family: #e08a00; --result: #9aa6b8; --best: #1f9d55;
+    --slab: #8a63d2; --left: #e08a00; --right: #0f9fa8; --band: #8a63d2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #161716; --panel: #1f201f; --text: #e8e8e4; --muted: #9a9a94;
+      --border: #383936; --poly-fill: #23303f; --poly-stroke: #8ea3c0;
+      --track: #5aa2ff; --blocked: #ff6467; --probe: #5aa2ff;
+      --family: #ffb02e; --result: #66707e; --best: #3ccf7f;
+      --slab: #b293ff; --left: #ffb02e; --right: #3fd3dc; --band: #b293ff;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #161716; --panel: #1f201f; --text: #e8e8e4; --muted: #9a9a94;
+    --border: #383936; --poly-fill: #23303f; --poly-stroke: #8ea3c0;
+    --track: #5aa2ff; --blocked: #ff6467; --probe: #5aa2ff;
+    --family: #ffb02e; --result: #66707e; --best: #3ccf7f;
+    --slab: #b293ff; --left: #ffb02e; --right: #3fd3dc; --band: #b293ff;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 13px/1.4 system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  #error { padding: 6px 16px; background: #d6363a; color: #fff; }
+  header, footer, #compare { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center;
+    padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--border); }
+  footer { border-bottom: 0; border-top: 1px solid var(--border); }
+  h1 { font-size: 14px; margin: 0 8px 0 0; }
+  #compare { font-variant-numeric: tabular-nums; }
+  #compare table { border-collapse: collapse; }
+  #compare th, #compare td { padding: 2px 10px 2px 0; text-align: left; white-space: nowrap; }
+  #compare th { color: var(--muted); font-weight: 500; }
+  #panes { flex: 1; display: grid; grid-template-columns: 1fr; min-height: 0; gap: 1px; background: var(--border); }
+  #panes.two { grid-template-columns: 1fr 1fr; }
+  @media (max-width: 800px) { #panes.two { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } }
+  .pane { position: relative; min-height: 0; min-width: 0; background: var(--bg);
+    display: grid; grid-template-rows: 1fr auto; }
+  .stage { position: relative; min-height: 200px; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  canvas.dragging { cursor: grabbing; }
+  .drop { position: absolute; inset: 0; display: grid; place-items: center;
+    color: var(--muted); font-size: 15px; text-align: center; pointer-events: none; padding: 16px; }
+  .info { position: absolute; top: 10px; right: 10px; max-width: min(340px, calc(100% - 20px));
+    background: var(--panel); border: 1px solid var(--border); border-radius: 6px;
+    padding: 6px 9px; font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; }
+  .tag { position: absolute; top: 10px; left: 10px; background: var(--panel);
+    border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; font-weight: 600; }
+  .bar { display: flex; gap: 8px; align-items: center; padding: 6px 10px;
+    background: var(--panel); border-top: 1px solid var(--border); }
+  .bar input[type=range] { flex: 1; min-width: 80px; }
+  .pos { font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+  #legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); }
+  #legend span { display: inline-flex; align-items: center; gap: 4px; }
+  #legend i { width: 14px; height: 3px; display: inline-block; }
+  button, select { font: inherit; color: inherit; background: var(--bg);
+    border: 1px solid var(--border); border-radius: 4px; padding: 3px 8px; cursor: pointer; }
+  label { display: inline-flex; gap: 4px; align-items: center; }
+  .grow { flex: 1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>LERS trace viewer</h1>
+  <label>A <input type="file" id="fileA" accept=".json,application/json"></label>
+  <label>B <input type="file" id="fileB" accept=".json,application/json"></label>
+  <label title="Sweep: families rejected by one probe. D&amp;C: chord and band searches (with their tried squares) that do not improve, and slabs where nothing improves.">
+    <input type="checkbox" id="hidePruned" checked> hide pruned steps</label>
+  <label><input type="checkbox" id="showResults" checked> candidates</label>
+  <label><input type="checkbox" id="follow"> follow</label>
+  <button id="fit" title="Fit polygon (f)">Fit</button>
+</header>
+<div id="error" hidden></div>
+<div id="compare" hidden></div>
+<div id="panes"></div>
+<footer>
+  <button id="first" title="First (Home)">⏮</button>
+  <button id="prev" title="Previous step (←)">◀</button>
+  <button id="play" title="Play / pause (space)">▶</button>
+  <button id="next" title="Next step (→)">▶|</button>
+  <button id="last" title="Last (End)">⏭</button>
+  <button id="prevGroup" title="Previous family / split (↑)">◀ group</button>
+  <button id="nextGroup" title="Next family / split (↓)">group ▶</button>
+  <label>speed <select id="speed">
+    <option value="2">2/s</option><option value="10" selected>10/s</option>
+    <option value="50">50/s</option><option value="250">250/s</option>
+    <option value="2000">2000/s</option></select></label>
+  <span class="grow"></span>
+  <div id="legend"></div>
+</footer>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+function showError(message) {
+  $("error").textContent = message;
+  $("error").hidden = false;
+}
+window.addEventListener("error", (ev) => showError(`Error: ${ev.message}`));
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const dpr = () => window.devicePixelRatio || 1;
+
+// Shared view: world centre and pixels per unit (CSS pixels).
+const view = { cx: 0, cy: 0, scale: 1, valid: false };
+const panes = [];
+
+function bbox(points) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of points) {
+    x0 = Math.min(x0, x); y0 = Math.min(y0, y);
+    x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+  }
+  return { x0, y0, x1, y1 };
+}
+function alpha(color, a) {
+  if (!color.startsWith("#")) return color;
+  const n = parseInt(color.slice(1), 16);
+  return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
+}
+function fmt(v) {
+  if (v === null || v === undefined) return "–";
+  if (typeof v !== "number") return String(v);
+  if (!isFinite(v)) return v > 0 ? "∞" : "−∞";
+  return Number(v.toPrecision(8)).toString();
+}
+function rectWidth(rect) { return rect ? Math.abs(rect[1][0] - rect[0][0]) : 0; }
+
+// ------------------------------------------------------------------ pane
+class Pane {
+  constructor(label) {
+    this.label = label;
+    this.el = document.createElement("div");
+    this.el.className = "pane";
+    this.el.innerHTML = `
+      <div class="stage"><canvas></canvas>
+        <div class="drop">Load trace ${label}: <code>lers ap input.geojson -m sweep|dc -t trace.json</code></div>
+        <div class="tag" hidden></div><div class="info" hidden></div></div>
+      <div class="bar"><input type="range" min="0" max="0" value="0"><span class="pos">0 / 0</span></div>`;
+    $("panes").appendChild(this.el);
+    this.canvas = this.el.querySelector("canvas");
+    this.ctx = this.canvas.getContext("2d");
+    this.slider = this.el.querySelector("input");
+    this.pos = this.el.querySelector(".pos");
+    this.info = this.el.querySelector(".info");
+    this.tag = this.el.querySelector(".tag");
+    this.drop = this.el.querySelector(".drop");
+    this.trace = null;
+    this.steps = [];
+    this.cur = 0;
+    this.slider.oninput = () => this.show(Number(this.slider.value));
+    attachPanZoom(this.canvas);
+  }
+
+  load(text) {
+    const doc = JSON.parse(text);
+    if (doc.format !== "lers-trace") throw new Error("not an lers trace");
+    this.trace = doc;
+    doc.method = doc.method || "sweep";
+    // One pass over the events: the context each event is shown in.
+    const slabs = [];            // {a, b, d, e, v, parent, split, splitAt}
+    const results = [];          // candidate rectangles in order
+    const pruned = [];           // per event: hide when "hide pruned"
+    const families = [];         // sweep: family event index -> rejected
+    const searches = [];         // D&C: chord/band event index -> {tries, improves}
+    let polygon = 0, family = -1, best = null, slab = -1, search = -1;
+    doc.state = doc.events.map((e, i) => {
+      switch (e.t) {
+        case "polygon": polygon = e.i; break;
+        case "family": family = i; break;
+        case "reject": families[family] = true; break;
+        case "result": results.push(e.rect); break;
+        case "best":
+          if (doc.method === "dc") {
+            if (best) results.push(best);
+            if (search >= 0) searches[search].improves = true;
+          }
+          best = e.rect;
+          break;
+        case "slab":
+          slabs.push({ a: e.a, b: e.b, d: e.d, e: e.e, v: e.v, parent: slab, split: null, splitAt: Infinity });
+          slab = slabs.length - 1;
+          search = -1;
+          break;
+        case "split": slabs[slab].split = e.x; slabs[slab].splitAt = i; search = -1; break;
+        case "band": case "chord": search = i; searches[i] = { tries: [], improves: false }; break;
+        case "try": if (search >= 0) searches[search].tries.push(i); break;
+      }
+      const st = { polygon, family, best, slab, search, nresults: results.length };
+      if (e.t === "endslab") { slab = slabs[slab].parent; search = -1; }
+      return st;
+    });
+    doc.slabs = slabs;
+    doc.results = results;
+    doc.searches = searches;
+    // D&C: a slab matters if something improves in it or in a sub-slab.
+    doc.events.forEach((e, i) => {
+      const improves = e.t === "best";
+      if (!improves) return;
+      for (let k = doc.state[i].slab; k >= 0 && !slabs[k].improves; k = slabs[k].parent)
+        slabs[k].improves = true;
+    });
+    doc.events.forEach((e, i) => {
+      const st = doc.state[i];
+      if (e.t === "endslab") pruned[i] = true;
+      else if ((e.t === "chord" || e.t === "band" || e.t === "try") && st.search >= 0 && !searches[st.search].improves) pruned[i] = true;
+      else if ((e.t === "slab" || e.t === "split") && !slabs[st.slab].improves) pruned[i] = true;
+      else if (e.t !== "polygon" && st.family >= 0 && families[st.family]) pruned[i] = true;
+    });
+    doc.pruned = pruned;
+    // Summary for the comparison table.
+    const counts = {};
+    for (const e of doc.events) counts[e.t] = (counts[e.t] || 0) + 1;
+    counts.prunedSlabs = slabs.filter((k) => !k.improves).length;
+    counts.improvingChords = doc.events.filter((e, i) => e.t === "chord" && searches[i].improves).length;
+    counts.improvingBands = doc.events.filter((e, i) => e.t === "band" && searches[i].improves).length;
+    counts.shown = doc.events.length - pruned.filter(Boolean).length;
+    doc.counts = counts;
+    this.drop.hidden = true;
+    this.info.hidden = false;
+    this.tag.hidden = false;
+    this.tag.textContent = `${this.label}: ${doc.method === "dc" ? "divide & conquer" : "sweep"}`;
+    this.rebuild(0);
+  }
+
+  rebuild(keepEvent) {
+    if (!this.trace) return;
+    const hide = $("hidePruned").checked;
+    this.steps = [];
+    this.trace.events.forEach((e, i) => { if (!(hide && this.trace.pruned[i])) this.steps.push(i); });
+    let c = this.steps.findIndex((i) => i >= keepEvent);
+    this.cur = c < 0 ? this.steps.length - 1 : c;
+    this.slider.max = Math.max(0, this.steps.length - 1);
+    this.show(this.cur);
+  }
+
+  get event() { return this.trace ? this.steps[this.cur] : -1; }
+
+  show(i) {
+    if (!this.trace || !this.steps.length) return;
+    this.cur = Math.min(Math.max(i, 0), this.steps.length - 1);
+    this.slider.value = this.cur;
+    this.pos.textContent = `${this.cur + 1} / ${this.steps.length}`;
+    this.info.textContent = this.describe(this.event);
+    if ($("follow").checked) this.followView();
+    drawAll();
+  }
+
+  atEnd() { return !this.trace || this.cur >= this.steps.length - 1; }
+
+  jumpGroup(dir) {
+    if (!this.trace) return;
+    const group = this.trace.method === "dc" ? "split" : "family";
+    let i = this.cur + dir;
+    while (i > 0 && i < this.steps.length - 1 && this.trace.events[this.steps[i]].t !== group) i += dir;
+    this.show(i);
+  }
+
+  followView() {
+    const e = this.trace.events[this.event];
+    let pts = null;
+    if (e.t === "probe") pts = e.track.concat(e.rect || []);
+    else if (e.t === "chord") pts = e.seg.concat(e.left, e.right);
+    else if (e.t === "band") pts = e.quad.slice();
+    else if (e.t === "try") pts = e.rect.slice();
+    if (!pts || !pts.length) return;
+    const b = bbox(pts), m = Math.max(b.x1 - b.x0, b.y1 - b.y0) * 0.4;
+    fitBox({ x0: b.x0 - m, y0: b.y0 - m, x1: b.x1 + m, y1: b.y1 + m }, 0, false);
+  }
+
+  describe(ei) {
+    const t = this.trace, e = t.events[ei], st = t.state[ei];
+    const lines = [`event ${ei + 1} of ${t.events.length}: ${e.t}`];
+    if (t.method === "dc") {
+      const s = st.slab >= 0 ? t.slabs[st.slab] : null;
+      if (s) {
+        lines.push(`slab [${fmt(s.a ?? -Infinity)}, ${fmt(s.b ?? Infinity)}] depth ${s.d}`);
+        lines.push(`  ${s.e} edges, ${s.v} inside vertices`);
+        if (s.split !== null && ei >= s.splitAt) lines.push(`  split at x = ${fmt(s.split)}`);
+      }
+      const se = st.search >= 0 ? t.events[st.search] : null;
+      if (se) {
+        const info = t.searches[st.search];
+        lines.push(se.t === "chord"
+          ? `chord y ${fmt(se.seg[0][1])} .. ${fmt(se.seg[1][1])}`
+          : "vertex-free band");
+        lines.push(`  ${info.tries.length} sizes tried, ${info.improves ? "improves the best" : "no improvement"}`);
+      }
+      if (e.t === "try") {
+        const k = t.searches[st.search] ? t.searches[st.search].tries.indexOf(ei) + 1 : 0;
+        lines.push(`try ${k}: size ${fmt(e.size)} ${e.fits ? "fits" : "does not fit (closest placement shown)"}`);
+      }
+    } else {
+      const fam = st.family >= 0 ? t.events[st.family] : null;
+      const corners = ["lower left", "lower right", "upper right", "upper left"];
+      const sides = ["left", "right", "bottom", "top"];
+      if (fam) lines.push(fam.kind === "edge"
+        ? `family ${fam.id}: ${corners[fam.which]} corner on edge`
+        : `family ${fam.id}: ${sides[fam.which]} side at reflex vertex`);
+      if (e.t === "probe") lines.push(`probe width ${fmt(e.size)}: ${e.rect ? "feasible" : "blocked"}, ${e.blocked.length} blocked parts`);
+      if (e.t === "reject") lines.push(`rejected at best width ${fmt(e.best)}`);
+    }
+    if (e.t === "best" || e.t === "result") lines.push(`width ${fmt(rectWidth(e.rect))}`);
+    lines.push(`best width so far ${fmt(rectWidth(st.best))}`);
+    if (t.dropped_events) lines.push(`(${t.dropped_events} events not recorded)`);
+    return lines.join("\n");
+  }
+
+  // ---------------------------------------------------------------- draw
+  draw() {
+    const cv = this.canvas, ctx = this.ctx;
+    const r = cv.getBoundingClientRect();
+    const w = Math.round(r.width * dpr()), h = Math.round(r.height * dpr());
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    ctx.fillStyle = css("--bg");
+    ctx.fillRect(0, 0, cv.width, cv.height);
+    if (!this.trace || !this.steps.length) return;
+    const tx = (x) => cv.width / 2 + (x - view.cx) * view.scale * dpr();
+    const ty = (y) => cv.height / 2 - (y - view.cy) * view.scale * dpr();
+    const path = (pts, close) => {
+      if (!pts.length) return;
+      ctx.moveTo(tx(pts[0][0]), ty(pts[0][1]));
+      for (let i = 1; i < pts.length; ++i) ctx.lineTo(tx(pts[i][0]), ty(pts[i][1]));
+      if (close) ctx.closePath();
+    };
+    const stroke = (pts, color, width, { close = false, dash = [], fill = null } = {}) => {
+      ctx.beginPath(); path(pts, close);
+      if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+      ctx.setLineDash(dash.map((d) => d * dpr()));
+      ctx.strokeStyle = color; ctx.lineWidth = width * dpr(); ctx.lineCap = "round"; ctx.lineJoin = "round";
+      ctx.stroke(); ctx.setLineDash([]);
+    };
+    const dot = (p, color, radius) => {
+      ctx.beginPath(); ctx.arc(tx(p[0]), ty(p[1]), radius * dpr(), 0, 2 * Math.PI);
+      ctx.fillStyle = color; ctx.fill();
+    };
+    const rect = (rc, color, width, opts = {}) => {
+      const b = bbox(rc);
+      if ((b.x1 - b.x0) * view.scale < 2) dot([(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2], color, 3);
+      else stroke(rc, color, width, { close: true, ...opts });
+    };
+    const vline = (x, color, width, dash) => {
+      if (x === null || x === undefined || !isFinite(x)) return;
+      ctx.beginPath(); ctx.moveTo(tx(x), 0); ctx.lineTo(tx(x), cv.height);
+      ctx.setLineDash(dash.map((d) => d * dpr()));
+      ctx.strokeStyle = color; ctx.lineWidth = width * dpr(); ctx.stroke(); ctx.setLineDash([]);
+    };
+
+    const t = this.trace, ei = this.event, e = t.events[ei], st = t.state[ei];
+
+    // Slab (D&C): shade the current slab, ancestor splits faint.
+    if (t.method === "dc" && st.slab >= 0) {
+      const s = t.slabs[st.slab];
+      const x0 = s.a === null ? 0 : Math.max(0, tx(s.a));
+      const x1 = s.b === null ? cv.width : Math.min(cv.width, tx(s.b));
+      if (x1 > x0) { ctx.fillStyle = alpha(css("--slab"), 0.07); ctx.fillRect(x0, 0, x1 - x0, cv.height); }
+      for (let p = s.parent; p >= 0; p = t.slabs[p].parent) vline(t.slabs[p].split, alpha(css("--slab"), 0.35), 1, [2, 4]);
+      vline(s.a, alpha(css("--slab"), 0.6), 1, []);
+      vline(s.b, alpha(css("--slab"), 0.6), 1, []);
+    }
+
+    // Polygon
+    const poly = t.polygons[st.polygon];
+    if (poly) {
+      ctx.beginPath(); path(poly.outer, true);
+      for (const hole of poly.holes) path(hole, true);
+      ctx.fillStyle = alpha(css("--poly-fill"), t.method === "dc" ? 0.85 : 1);
+      ctx.fill("evenodd");
+      ctx.strokeStyle = css("--poly-stroke"); ctx.lineWidth = 1 * dpr(); ctx.stroke();
+    }
+
+    if (t.method === "dc" && st.slab >= 0) {
+      const s = t.slabs[st.slab];
+      if (s.split !== null && ei >= s.splitAt) vline(s.split, css("--slab"), 1.5, [6, 4]);
+    }
+
+    // Earlier candidates and the best so far
+    if ($("showResults").checked)
+      for (let k = 0; k < st.nresults; ++k) rect(t.results[k], css("--result"), 1, { dash: [4, 3] });
+    if (st.best) rect(st.best, css("--best"), 2, { fill: alpha(css("--best"), 0.15) });
+
+    // Current step
+    if (t.method === "dc") {
+      const se = st.search >= 0 ? t.events[st.search] : null;
+      if (se && se.t === "band") {
+        stroke(se.quad, css("--band"), 1.5, { close: true, fill: alpha(css("--band"), 0.15) });
+      } else if (se && se.t === "chord") {
+        stroke(se.left, css("--left"), 2);
+        stroke(se.right, css("--right"), 2);
+        stroke(se.seg, css("--slab"), 4);
+      }
+      if (se) {
+        // Earlier sizes of this search, faint; the current one bold.
+        for (const k of t.searches[st.search].tries) {
+          if (k >= ei) break;
+          const tr = t.events[k];
+          rect(tr.rect, alpha(css(tr.fits ? "--probe" : "--blocked"), 0.35), 1);
+        }
+      }
+      if (e.t === "try") {
+        if (e.fits) rect(e.rect, css("--probe"), 2, { fill: alpha(css("--probe"), 0.15) });
+        else rect(e.rect, css("--blocked"), 2, { dash: [5, 3], fill: alpha(css("--blocked"), 0.08) });
+      }
+    } else {
+      const fam = st.family >= 0 ? t.events[st.family] : null;
+      if (fam) {
+        if (fam.kind === "edge") stroke(fam.edge, alpha(css("--family"), 0.55), 10);
+        else dot(fam.vertex, css("--family"), 6);
+      }
+      if (e.t === "probe") {
+        stroke(e.track, css("--track"), 2);
+        for (const b of e.blocked) stroke(b, css("--blocked"), 4);
+        if (e.rect) rect(e.rect, css("--probe"), 1.5, { fill: alpha(css("--probe"), 0.12) });
+      } else if (e.t === "result") {
+        rect(e.rect, css("--result"), 2);
+      }
+    }
+    if (e.t === "best") rect(e.rect, css("--best"), 3);
+  }
+}
+
+// ------------------------------------------------------------------ view
+function attachPanZoom(canvas) {
+  let drag = null;
+  canvas.addEventListener("pointerdown", (ev) => {
+    drag = { x: ev.clientX, y: ev.clientY, cx: view.cx, cy: view.cy };
+    canvas.setPointerCapture(ev.pointerId);
+    canvas.classList.add("dragging");
+  });
+  canvas.addEventListener("pointermove", (ev) => {
+    if (!drag) return;
+    view.cx = drag.cx - (ev.clientX - drag.x) / view.scale;
+    view.cy = drag.cy + (ev.clientY - drag.y) / view.scale;
+    $("follow").checked = false;
+    drawAll();
+  });
+  const end = () => { drag = null; canvas.classList.remove("dragging"); };
+  canvas.addEventListener("pointerup", end);
+  canvas.addEventListener("pointercancel", end);
+  canvas.addEventListener("wheel", (ev) => {
+    ev.preventDefault();
+    const r = canvas.getBoundingClientRect();
+    const mx = ev.clientX - r.left - r.width / 2, my = ev.clientY - r.top - r.height / 2;
+    const wx = view.cx + mx / view.scale, wy = view.cy - my / view.scale;
+    view.scale *= Math.exp(-ev.deltaY * 0.0015);
+    view.cx = wx - mx / view.scale;
+    view.cy = wy + my / view.scale;
+    $("follow").checked = false;
+    drawAll();
+  }, { passive: false });
+}
+
+function fitBox(b, margin = 0.06, redraw = true) {
+  const loaded = panes.filter((p) => p.trace);
+  const r = (loaded[0] || panes[0]).canvas.getBoundingClientRect();
+  const w = Math.max(b.x1 - b.x0, 1e-300), h = Math.max(b.y1 - b.y0, 1e-300);
+  view.cx = (b.x0 + b.x1) / 2;
+  view.cy = (b.y0 + b.y1) / 2;
+  view.scale = Math.min(r.width / w, r.height / h) * (1 - 2 * margin);
+  view.valid = true;
+  if (redraw) drawAll();
+}
+
+function fit() {
+  const p = panes.find((q) => q.trace);
+  if (!p || !p.trace.polygons.length) return;
+  const st = p.trace.state[p.event] || { polygon: 0 };
+  fitBox(bbox(p.trace.polygons[st.polygon].outer));
+}
+
+function drawAll() { for (const p of panes) p.draw(); }
+
+// ------------------------------------------------------------------ compare
+function updateCompare() {
+  const loaded = panes.filter((p) => p.trace);
+  $("panes").classList.toggle("two", panes[1].trace !== null);
+  panes[1].el.hidden = panes[1].trace === null && panes[0].trace !== null;
+  if (!loaded.length) { $("compare").hidden = true; return; }
+  const head = ["", "method", "runtime", "result width", "events (shown)", "work", "improvements"];
+  const rows = loaded.map((p) => {
+    const t = p.trace;
+    return [p.label, t.method === "dc" ? "divide & conquer" : "sweep",
+      t.runtime_ms === null || t.runtime_ms === undefined ? "–" : `${fmt(t.runtime_ms)} ms`,
+      fmt(rectWidth(t.result)), `${t.events.length} (${t.counts.shown})`,
+      t.method === "dc"
+        ? `${t.counts.slab || 0} slabs (${t.counts.prunedSlabs} pruned), `
+          + `${t.counts.chord || 0} chords (${t.counts.improvingChords} improving), `
+          + `${t.counts.band || 0} bands (${t.counts.improvingBands} improving), `
+          + `${t.counts.try || 0} squares tried`
+        : `${t.counts.family || 0} families (${t.counts.reject || 0} rejected), ${t.counts.probe || 0} probes`,
+      String(t.counts.best || 0)];
+  });
+  let html = "<table><tr>" + head.map((h) => `<th>${h}</th>`).join("") + "</tr>"
+    + rows.map((r) => "<tr>" + r.map((c, j) => (j === 0 ? `<th>${c}</th>` : `<td>${c}</td>`)).join("") + "</tr>").join("")
+    + "</table>";
+  if (loaded.length === 2) {
+    const [a, b] = loaded.map((p) => rectWidth(p.trace.result));
+    const rel = a && b ? Math.abs(a - b) / Math.max(a, b) : NaN;
+    const ra = loaded[0].trace.runtime_ms, rb = loaded[1].trace.runtime_ms;
+    html += `<div>widths ${rel <= 1e-9 ? "agree" : "DIFFER"} (relative difference ${fmt(rel)})`
+      + (ra && rb ? `; B/A runtime ${fmt(rb / ra)}×` : "") + "</div>";
+  }
+  $("compare").innerHTML = html;
+  $("compare").hidden = false;
+  const legend = [["--best", "best"], ["--result", "candidate"], ["--probe", "current rectangle"]];
+  if (loaded.some((p) => p.trace.method !== "dc"))
+    legend.push(["--family", "contact"], ["--track", "track"], ["--blocked", "blocked"]);
+  if (loaded.some((p) => p.trace.method === "dc"))
+    legend.push(["--slab", "slab / split / chord"], ["--left", "left profile"], ["--right", "right profile"],
+      ["--blocked", "square does not fit"]);
+  $("legend").innerHTML = legend.map(([c, n]) => `<span><i style="background:var(${c})"></i>${n}</span>`).join("");
+}
+
+function loadInto(pane, text) {
+  const before = panes.filter((p) => p.trace).length;
+  try {
+    pane.load(text);
+  } catch (err) {
+    showError(`Cannot load trace ${pane.label}: ${err.message}`);
+    return;
+  }
+  updateCompare();
+  // Refit when the layout changes (one pane -> two panes).
+  if (!view.valid || panes.filter((p) => p.trace).length !== before) fit();
+  drawAll();
+}
+
+// ------------------------------------------------------------------ controls
+panes.push(new Pane("A"), new Pane("B"));
+panes[1].el.hidden = true;
+$("fileA").onchange = (ev) => ev.target.files[0] && ev.target.files[0].text().then((t) => loadInto(panes[0], t));
+$("fileB").onchange = (ev) => ev.target.files[0] && ev.target.files[0].text().then((t) => loadInto(panes[1], t));
+window.addEventListener("dragover", (ev) => ev.preventDefault());
+window.addEventListener("drop", (ev) => {
+  ev.preventDefault();
+  const files = [...ev.dataTransfer.files];
+  // Two files fill A and B; a single file fills A, or B once A is loaded.
+  if (files.length >= 2) {
+    files[0].text().then((t) => loadInto(panes[0], t));
+    files[1].text().then((t) => loadInto(panes[1], t));
+  } else if (files.length === 1) {
+    files[0].text().then((t) => loadInto(panes[0].trace ? panes[1] : panes[0], t));
+  }
+});
+
+const each = (f) => panes.forEach((p) => p.trace && f(p));
+let timer = null;
+function play(on) {
+  clearInterval(timer);
+  timer = null;
+  $("play").textContent = on ? "⏸" : "▶";
+  if (!on) return;
+  const rate = Number($("speed").value);
+  const per = Math.max(1, Math.round(rate / 60));
+  timer = setInterval(() => {
+    if (panes.every((p) => p.atEnd())) return play(false);
+    each((p) => p.show(p.cur + per));
+  }, 1000 / Math.min(rate, 60));
+}
+$("first").onclick = () => each((p) => p.show(0));
+$("last").onclick = () => each((p) => p.show(p.steps.length - 1));
+$("prev").onclick = () => each((p) => p.show(p.cur - 1));
+$("next").onclick = () => each((p) => p.show(p.cur + 1));
+$("prevGroup").onclick = () => each((p) => p.jumpGroup(-1));
+$("nextGroup").onclick = () => each((p) => p.jumpGroup(1));
+$("play").onclick = () => play(!timer);
+$("speed").onchange = () => { if (timer) play(true); };
+$("hidePruned").onchange = () => each((p) => p.rebuild(p.event));
+$("showResults").onchange = drawAll;
+$("follow").onchange = () => each((p) => p.show(p.cur));
+$("fit").onclick = fit;
+window.addEventListener("keydown", (ev) => {
+  if (ev.target.tagName === "SELECT" || (ev.target.tagName === "INPUT" && ev.target.type !== "range")) return;
+  const keys = {
+    ArrowLeft: $("prev").onclick, ArrowRight: $("next").onclick,
+    ArrowUp: $("prevGroup").onclick, ArrowDown: $("nextGroup").onclick,
+    Home: $("first").onclick, End: $("last").onclick,
+    " ": () => play(!timer), f: fit,
+  };
+  if (keys[ev.key]) { ev.preventDefault(); keys[ev.key](); }
+});
+window.addEventListener("resize", drawAll);
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawAll);
+
+// ?a=<url>&b=<url>&step=<n> (also ?trace=<url>) when served over http.
+const params = new URLSearchParams(location.search);
+const step = params.get("step");
+[["a", 0], ["trace", 0], ["b", 1]].forEach(([key, k]) => {
+  const url = params.get(key);
+  if (!url) return;
+  fetch(url).then((r) => r.text()).then((text) => {
+    loadInto(panes[k], text);
+    if (step) panes[k].show(Number(step));
+  }).catch((err) => showError(`Cannot load ${url}: ${err.message}`));
+});
+drawAll();
+</script>
+</body>
+</html>
