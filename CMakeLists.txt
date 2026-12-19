@@ -4,6 +4,7 @@ project(
   lers
   VERSION 0.2.0
   DESCRIPTION "Largest empty rectangles in polygons with holes"
+  HOMEPAGE_URL "https://github.com/mo42/lers"
   LANGUAGES CXX)
 
 if(CMAKE_PROJECT_NAME STREQUAL PROJECT_NAME)

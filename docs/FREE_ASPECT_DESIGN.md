@@ -8,7 +8,8 @@ profiles are unchanged, since they do not depend on the objective.
 
 Code: `src/axis_parallel/area_cells.hpp` (cell pair), `Window::max_area`
 and the `free_` branches of `Solver` in `src/axis_parallel/divide_conquer.cpp`
-(`DcOptions::free_aspect`).
+(`DcOptions::free_aspect`), and `src/axis_parallel/laminar_pairs.cpp` (step
+chords, see below).
 
 ## Hardness
 
@@ -82,8 +83,24 @@ Profiles: O(k log k) per slab, O(n log² n) in total (as `ap` without size
 pruning). Chord search: O(T + number of record steps). On random-like
 profiles the records from a start are few (O(log T) expected for random
 orders); a monotone profile has Θ(T) records per start, so the worst case is
-Θ(T²) per chord. Closing this gap (monotone matrix search per record case,
-as in Aggarwal–Suri) would give O(n log² n) worst case; it is not done.
+Θ(T²) per chord.
+
+**Step chords (orthogonal polygons).** When every piece of both profiles is
+constant (as in polygons with only horizontal and vertical edges) and the
+chord has at least 64 cells, the record walk gets a budget of about
+`16 T log₂ T` record steps. If the budget runs out, the chord is finished by
+the laminar pairs algorithm (`laminar_pairs.hpp`), starting from the best
+area found so far. For step profiles the best crossing rectangle is the best
+pair of Cartesian-tree intervals of λ and ρ. Nested pairs take linear time,
+and crossing pairs are Problem 2.1 of Chan (SoCG 2021), solved with his
+decision algorithm and randomized optimization in O(T 2^{O(log* T)})
+expected time. The budget is a ski-rental choice: it is about the cost of
+the fallback, so easy chords never pay for it. Results are deterministic
+(fixed seed).
+
+For chords with slanted pieces the Θ(T²) worst case remains. Closing it
+(monotone matrix search per record case, as in Aggarwal–Suri) would give
+O(n log² n) worst case; it is not done.
 
 ## Measurements (i5-1135G7, release)
 
@@ -99,6 +116,8 @@ cell), 10 pairs actually solved; 0.94 s of the 5.4 s.
 ## Validation
 
 - Cell pair against dense sampling (20 000 random pairs, also in the tests).
+- Laminar pairs: decision, optimization and the step-chord search against
+  brute force (`tests/test_laminar_pairs.cpp`).
 - Exact on 300 rectilinear polygons (skylines, boxes with many small holes)
   against brute force over all vertex-coordinate rectangles.
 - Random polygons: at least the fixed-aspect optimum at 24 aspects, and equal

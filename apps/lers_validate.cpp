@@ -71,6 +71,21 @@ void summary(const char* algorithm, const Stats& s) {
 
 } // namespace
 
+constexpr const char* kUsage =
+    "Usage: lers_validate [options] files...\n"
+    "\n"
+    "Runs ap (sweep, divide and conquer) and rr (sampling, exact) on every\n"
+    "polygon of the GeoJSON files, checks each result exactly and compares\n"
+    "the two ap methods. Exit status 1 if any check fails.\n"
+    "\n"
+    "Options:\n"
+    "  -v          print one line per polygon\n"
+    "  --no-rr     skip rr sampling\n"
+    "  --no-exact  skip rr exact\n"
+    "  -k K        rr sampling: rounds per polygon (default n^2)\n"
+    "  -b N        rr exact: evaluation budget (default 2000)\n"
+    "  -h, --help  show this help\n";
+
 int main(int argc, char** argv) {
   std::vector<std::string> files;
   std::optional<std::size_t> iterations;
@@ -80,7 +95,10 @@ int main(int argc, char** argv) {
   std::size_t budget = 2000;
   for (int i = 1; i < argc; ++i) {
     const std::string_view arg = argv[i];
-    if (arg == "-v") {
+    if (arg == "-h" || arg == "--help") {
+      std::cout << kUsage;
+      return 0;
+    } else if (arg == "-v") {
       verbose = true;
     } else if (arg == "--no-rr") {
       run_rr = false;
@@ -99,9 +117,7 @@ int main(int argc, char** argv) {
     }
   }
   if (files.empty()) {
-    std::cerr << "Usage: lers_validate [-v] [--no-rr] [--no-exact] "
-                 "[-k rr_iterations] [-b rr_exact_budget] "
-                 "files...\n";
+    std::cerr << kUsage;
     return 1;
   }
 
@@ -145,6 +161,7 @@ int main(int argc, char** argv) {
       std::optional<lers::Rectangle> sampled;
       if (run_rr) {
         lers::RotatedOptions options;
+        options.method = lers::RotatedMethod::sampling;
         options.iterations = iterations;
         sampled = timed(rr.seconds, [&] {
           return lers::largest_rotated_rectangle(polygons[p], options);

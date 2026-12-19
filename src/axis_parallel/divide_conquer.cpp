@@ -13,8 +13,9 @@
 //       boundary left / right of the line (or the walls), a square of side s
 //       exists iff some window (y0, y0 + s) in the chord has
 //         inf rho - sup lambda >= s.
-//       This is decided in O(k) by a sweep over the window position; the size
-//       is found by bisection starting at the best size so far.
+//       The largest such s is found exactly by a two-pointer walk over the
+//       window's cells, O(T) per chord (docs/DC_DESIGN.md section 10);
+//       bisection over an O(k) decision is the fallback.
 //
 // Ordered variant (DcOptions::ordered, docs/DC_DESIGN.md section 9): two
 // global ranks of the edges, consistent with "below" and "left of", are

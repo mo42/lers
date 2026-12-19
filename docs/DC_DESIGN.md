@@ -153,7 +153,7 @@ procedure plus search (3.7).
 - It can jump at those `y` values. Horizontal edges contribute *point
   values* at a single `y`; these matter because the window is open but can
   contain that `y`.
-- The prototype stores pieces on open intervals plus point values at
+- The implementation stores pieces on open intervals plus point values at
   breakpoints, and evaluates sup/inf over open windows accordingly.
 
 ### 3.6 Vertex-free band (quadrilateral)
@@ -167,8 +167,8 @@ max(f(l), f(l+s)) ≤ y   and   y + s ≤ min(g(l), g(l+s)).
 
 Since `f(l+s) = f(l) + k_f s`, the slack `h(l) = min(g(l), g(l+s)) −
 max(f(l), f(l+s))` is *linear* in `l`. So for each `s` it suffices to check
-`l ∈ {a, b − s}`. The prototype searches `s` numerically; a closed form
-exists (two linear inequalities in `s` per choice of `l`).
+`l ∈ {a, b − s}`. The library searches `s` numerically (bisection); a
+closed form exists (two linear inequalities in `s` per choice of `l`).
 
 ### 3.7 Solving the window problem (*)
 
@@ -217,8 +217,9 @@ The first implementation had this bug: it never produced invalid squares
   decision at `best·(1+ε)` rejects most chords in a single `O(k)` call.
 - Otherwise bisect to the relative precision `ε`: `B = O(log(1/ε))` decisions
   (about 40 for 1e-12).
-- An exact alternative is parametric search over the critical `s` values
-  (breakpoint differences, line intersections). This is not worked out yet.
+- Bisection is now only the fallback (`DcOptions::exact_size = false`):
+  the default finds the exact size per chord with a two-pointer walk in
+  `O(T)` (§10).
 
 ### 3.8 Result
 
@@ -335,7 +336,7 @@ with the exact `contains`.
 |------|--------|
 | unit tests, both methods (`[ap]`: square, aspect ratios, L-shape, frame, reflex-pinned square, nonagon, star, hexagon, 60 random polygons vs. a grid reference) | pass |
 | `[dc]`: ghost-band polygon, 300 integer skylines, 300 random polygons with random aspect ratios in [0.2, 5] | pass |
-| all 669 OSM polygons (`lers_validate --no-rr data/geojson/*.geojson`) | 669 valid each, **0 mismatches** |
+| all 669 OSM polygons (`lers_validate --no-rr --no-exact data/geojson/*.geojson`) | 669 valid each, **0 mismatches** |
 | AddressSanitizer + UBSan (clang): unit tests, every 7th OSM polygon | clean |
 
 Running time (release build, same machine, all 669 polygons: sweep
@@ -503,7 +504,8 @@ this too, and its results are unchanged. Before, `slice` scanned from index
   union-find by a linear interval-union structure (Gabow–Tarjan; the
   intervals are known in advance) would give `O(n log n)`.
 
-**The bisection factor `B` is the only remaining obstacle (step 3).**
+**The bisection factor `B` was the only remaining obstacle (step 3).**
+It is removed by the exact walk of §10.
 
 ### 9.5 Validation
 
@@ -640,8 +642,8 @@ Variants tried and measured:
   gives up to two scans per halving. A provably `B`-free search needs
   either a cell walk with `O(1)` amortised constant updates (moving `j`
   up is `O(1)`; moving `i` up needs range maxima), or a selection over
-  the critical values `Y[q] − Y[p]` that is linear per chord. Both are
-  open.
+  the critical values `Y[q] − Y[p]` that is linear per chord. The
+  two-pointer walk of §10 settles this.
 
 **Conclusion.** With the bisection precision at 1e-9, the D&C already
 runs close to its `O(n log n)` floor of one or two full scans per merge.
@@ -734,7 +736,7 @@ cell `(i, j)` counts that point as inside, which is conservative. If the
 left profile has a spike at `Y[i+1]` (a horizontal edge or a jump), the
 optimum exists only in the closed cell `(i+1, j)`. Without the extra cell
 the walk lost up to 34% on 85 OSM polygons. A brute-force check over all
-cells showed the missing cell (Zuffenhausen-Mönchsberg, cell `(6, 13)`).
+cells showed the missing cell (cell `(6, 13)` of one of these polygons).
 
 **Cost.**
 - Each step either solves a cell and stops, or advances `i`. There are at

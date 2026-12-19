@@ -32,7 +32,8 @@ precision. The design reduces `rr` to a one-dimensional optimization over
 
 ## 2. Why the sampling `rr` cannot be fixed
 
-The current `rr` builds squares touching three sampled edges in three ways:
+The sampling `rr` (`RotatedMethod::sampling`) builds squares touching three
+sampled edges in three ways:
 
 - flush with one edge;
 - through two vertices and an edge;
@@ -175,7 +176,7 @@ best size.
 For a threshold to pay off, the D&C must also skip **slabs narrower than
 the threshold**: every square inside a slab is at most as wide as the slab.
 That check was missing. With it, the rejecting evaluations become cheap:
-exact `rr` on Aalen drops from 1.0 s to 0.27 s. The check also speeds up the
+exact `rr` on polygon H (2,287 vertices) drops from 1.0 s to 0.27 s. The check also speeds up the
 plain `ap` D&C, from 2.9 s to 1.6 s for all 669 polygons, with identical
 results.
 
@@ -224,7 +225,7 @@ Plus `N0` initial evaluations, and equal peaks (symmetries) multiply.
 
 The old `rr` costs `O(n³)` for its default of `n²` rounds and has no
 guarantee. Branch and bound with `E` in the hundreds is far cheaper for
-large `n`: Aalen (2,287 vertices) takes 1.2 s for precision `1e-9`.
+large `n`: polygon H (2,287 vertices) takes 1.2 s for precision `1e-9`.
 
 ## 6. Degeneracies
 
@@ -272,14 +273,14 @@ The hexagon value matches the closed form `100 (3 − √3)² = 160.769515`.
 
 | polygon | n | ε = 1e-4 | ε = 1e-6 | ε = 1e-9 | time (1e-9) | old/new |
 |---|---:|---:|---:|---:|---:|---:|
-| Cannstatt-Mitte | 15 | 118 | 208 | 354 | 18 ms | 1.000 |
-| Zuffenhausen-Hohenstein | 16 | 98 | 148 | 226 | 16 ms | 0.964 |
-| Asemwald | 22 | 268 | 382 | 544 | 55 ms | 0.991 |
-| Sonnenberg | 27 | 80 | 120 | 176 | 16 ms | 0.974 |
-| Hauptbahnhof | 42 | 148 | 234 | 360 | 71 ms | 0.993 |
-| Möhringen-Süd | 100 | 150 | 398 | 778 | 518 ms | 0.922 |
-| Hohenstadt | 457 | 78 | 132 | 210 | 392 ms | 0.949 |
-| Aalen | 2287 | 56 | 86 | 130 | 1.19 s | **0.892** |
+| A | 15 | 118 | 208 | 354 | 18 ms | 1.000 |
+| B | 16 | 98 | 148 | 226 | 16 ms | 0.964 |
+| C | 22 | 268 | 382 | 544 | 55 ms | 0.991 |
+| D | 27 | 80 | 120 | 176 | 16 ms | 0.974 |
+| E | 42 | 148 | 234 | 360 | 71 ms | 0.993 |
+| F | 100 | 150 | 398 | 778 | 518 ms | 0.922 |
+| G | 457 | 78 | 132 | 210 | 392 ms | 0.949 |
+| H | 2287 | 56 | 86 | 130 | 1.19 s | **0.892** |
 
 **Aspect 2, ε = 1e-6:**
 
@@ -297,7 +298,7 @@ evaluations (prototype)**
 | budget exhausted | **27 of 95 (28 %)**; certified precision then median 1.0e-5, worst 2.2e-5 |
 | sampling `rr` (300 rounds) / exact | median 0.979, worst **0.864**, never above 1 |
 
-**Ahorn** (1,097 vertices) needed more than 100,000 evaluations for
+**Polygon I** (1,097 vertices) needed more than 100,000 evaluations for
 `1e-9`. Around its optimum `S` falls off as
 `S / S* − 1 = −0.5 Δθ²` (measured from `Δθ = 1e-6` to `1e-2`): a smooth
 peak, exactly the expensive case of section 5.
@@ -348,22 +349,27 @@ optional research.
 
 ## 9. Interface and implementation plan
 
+Implemented:
+
 - `RotatedMethod { sampling, exact }` in `RotatedOptions`, mirroring
-  `AxisParallelMethod`. **Implemented.** The default becomes `exact` once
-  validated; `sampling` stays for comparison.
-- `RotatedOptions`:
-  - `relative_precision` (default `1e-9`);
-  - `max_evaluations`;
-  - an observer with the events `interval(m, δ, S, U)`, `prune` and
-    `new_best`.
-- **Result:** a rectangle and a certified bound, so callers can read the
-  achieved precision. This could be a `RotatedResult`, or an out-parameter
-  to keep the current signature.
-- **Internal:** a D&C entry point with an initial threshold (4.4), and one
-  that reports the contacts of the optimum (4.5).
-- **Trace viewer:** plot `S(θ)` samples and the bound envelope `U`, the
-  current interval, and the rectangle on the polygon. A sweep or D&C trace
-  of a single evaluation can be opened from the plot.
+  `AxisParallelMethod`. `exact` is the default; `sampling` stays for
+  comparison.
+- `RotatedOptions::relative_precision` (default `1e-9`) and
+  `max_evaluations` (default 2,000).
+- **Result:** the rectangle, plus an optional `RotatedStats*` out-parameter
+  in the options with the number of evaluations, the certified precision
+  and whether the budget was exhausted. The function signature is
+  unchanged.
+- **Internal:** a D&C entry point with an initial threshold (4.4).
+
+Not implemented:
+
+- a D&C entry point that reports the contacts of the optimum (4.5);
+- an observer with the events `interval(m, δ, S, U)`, `prune` and
+  `new_best`;
+- **trace viewer:** plot `S(θ)` samples and the bound envelope `U`, the
+  current interval, and the rectangle on the polygon, with a sweep or D&C
+  trace of a single evaluation opened from the plot.
 
 ## 10. Validation plan
 
@@ -388,7 +394,7 @@ optional research.
 | problem | best known bound |
 |---|---|
 | largest axis-parallel rectangle, any aspect, polygon with holes | `O(n log² n)`, lower bound `Ω(n log n)` (Daniels, Milenkovic, Roth 1997) |
-| largest axis-parallel rectangle of fixed aspect (our `ap`) | `O(n log n)` via the L∞ Voronoi diagram; our D&C: `O(n log² n + n log n · B)` |
+| largest axis-parallel rectangle of fixed aspect (our `ap`) | `O(n log n)` via the L∞ Voronoi diagram; our D&C: `O(n log n)` as well (DC_DESIGN.md §10) |
 | **largest similar copy of a convex k-gon among n edges, any rotation** (our `rr`: k = 4) | Chew and Kedem 1993: `O(k⁴ n λ₄(kn) log n)`, near-quadratic in `n`; a later paper (arXiv 2012.06978) claims `O(k² n² λ₄(k) log n)`, i.e. `O(n² log n)` for fixed `k` |
 | max-area rectangle, any rotation **and any aspect**, polygon with holes | `O(n³ log n)` (arXiv 1910.08686) |
 
