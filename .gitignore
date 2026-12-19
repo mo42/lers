@@ -1,5 +1,5 @@
-build/
-data/
+/build/
+/data/
 node_modules/
 .cache/
 compile_commands.json

@@ -7,8 +7,6 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     INTERFACE -Wall
               -Wextra
               -Wpedantic
-              # Catch2's TEST_CASE uses __COUNTER__ (flagged by clang >= 21).
-              $<$<CXX_COMPILER_ID:Clang>:-Wno-c2y-extensions>
               -Wconversion
               -Wsign-conversion
               -Wshadow
@@ -22,6 +20,15 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
               # IEEE-754 arithmetic.
               -ffp-contract=off
               -fno-fast-math)
+  # Catch2's TEST_CASE uses __COUNTER__, flagged by -Wpedantic on clang >= 21.
+  # Older clang does not know the option (an error with -Werror), so test the
+  # positive form (unknown -Wno-* options are accepted silently). It must come
+  # after -Wpedantic.
+  include(CheckCXXCompilerFlag)
+  check_cxx_compiler_flag(-Wc2y-extensions LERS_HAS_WC2Y_EXTENSIONS)
+  if(LERS_HAS_WC2Y_EXTENSIONS)
+    target_compile_options(lers_compile_options INTERFACE -Wno-c2y-extensions)
+  endif()
   if(LERS_WARNINGS_AS_ERRORS)
     target_compile_options(lers_compile_options INTERFACE -Werror)
   endif()
